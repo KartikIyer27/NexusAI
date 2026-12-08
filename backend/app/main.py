@@ -1,6 +1,7 @@
 
 from fastapi import FastAPI
 
+from backend.app.api.routes import router
 from backend.app.core.config import settings
 
 
@@ -10,19 +11,4 @@ app = FastAPI(
     version=settings.app_version,
 )
 
-
-@app.get("/")
-def root():
-    return {
-        "project": settings.app_name,
-        "version": settings.app_version,
-        "status": "running",
-    }
-
-
-@app.get("/health")
-def health_check():
-    return {
-        "status": "healthy",
-        "environment": settings.environment,
-    }
+app.include_router(router)
