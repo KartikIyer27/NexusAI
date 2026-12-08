@@ -49,3 +49,10 @@ def clean_text(text: str) -> str:
             previous_blank = False
 
     return "\n".join(cleaned_lines).strip()
+
+class TextChunk(BaseModel):
+    document_id: str
+    chunk_index: int
+    text: str
+    start_char: int
+    end_char: int

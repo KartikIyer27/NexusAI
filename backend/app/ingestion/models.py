@@ -14,3 +14,9 @@ class DocumentMetadata(BaseModel):
     uploaded_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+class TextChunk(BaseModel):
+    document_id: str
+    chunk_index: int
+    text: str
+    start_char: int
+    end_char: int
