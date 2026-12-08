@@ -26,3 +26,12 @@ def save_upload(filename: str, content: bytes) -> tuple[str, Path]:
     file_path.write_bytes(content)
 
     return document_id, file_path
+
+def save_extracted_text(document_id: str, text: str) -> Path:
+    extracted_dir = PROJECT_ROOT / "data" / "extracted"
+    extracted_dir.mkdir(parents=True, exist_ok=True)
+
+    text_path = extracted_dir / f"{document_id}.txt"
+    text_path.write_text(text, encoding="utf-8")
+
+    return text_path

@@ -25,7 +25,7 @@ env/
 data/uploads/*
 data/document_registry.json
 !data/uploads/.gitkeep
-
+data/extracted/*
 models/
 checkpoints/
 *.pt

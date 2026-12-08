@@ -1,14 +1,21 @@
 
 from pathlib import Path
 
-
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from backend.app.core.storage import save_upload
+from backend.app.core.storage import (
+    save_upload,
+    save_extracted_text,
+)
+from backend.app.ingestion.extractor import extract_text
 from backend.app.ingestion.models import DocumentMetadata
 from backend.app.ingestion.registry import add_document, load_documents
 
-router = APIRouter(prefix="/documents", tags=["Documents"])
+
+router = APIRouter(
+    prefix="/documents",
+    tags=["Documents"],
+)
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -16,12 +23,18 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 @router.post("/upload")
 async def upload_document(file: UploadFile = File(...)):
+    """
+    Upload a document, extract its text, and register its metadata.
+    """
+
+    # Validate filename
     if not file.filename:
         raise HTTPException(
             status_code=400,
             detail="Filename is missing.",
         )
 
+    # Validate file extension
     extension = Path(file.filename).suffix.lower()
 
     if extension not in ALLOWED_EXTENSIONS:
@@ -30,43 +43,84 @@ async def upload_document(file: UploadFile = File(...)):
             detail="Unsupported file type. Upload PDF, TXT, or MD.",
         )
 
+    # Read uploaded file
     content = await file.read()
 
+    # Validate empty file
     if not content:
         raise HTTPException(
             status_code=400,
             detail="Uploaded file is empty.",
         )
 
+    # Validate file size
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
             detail="File exceeds the 10 MB limit.",
         )
 
+    # Save original uploaded file
     document_id, file_path = save_upload(
         filename=file.filename,
         content=content,
     )
-    metadata = DocumentMetadata(
-    document_id=document_id,
-    filename=file.filename,
-    file_type=extension.lstrip("."),
-    size_bytes=len(content),
-    storage_path=str(file_path),
+
+    # Extract text from the uploaded document
+    try:
+        extracted_text = extract_text(file_path)
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not extract text from document: {str(exc)}",
+        ) from exc
+
+    # Validate extracted content
+    if not extracted_text.strip():
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "No text could be extracted from this document. "
+                "It may be a scanned PDF requiring OCR."
+            ),
+        )
+
+    # Save extracted text separately
+    save_extracted_text(
+        document_id=document_id,
+        text=extracted_text,
     )
 
+    # Create document metadata
+    metadata = DocumentMetadata(
+        document_id=document_id,
+        filename=file.filename,
+        file_type=extension.lstrip("."),
+        size_bytes=len(content),
+        storage_path=str(file_path),
+        status="uploaded",
+    )
+
+    # Register document metadata
     add_document(metadata)
 
     return {
-    "document_id": document_id,
-    "filename": file.filename,
-    "size_bytes": len(content),
-    "status": "uploaded",
+        "document_id": document_id,
+        "filename": file.filename,
+        "size_bytes": len(content),
+        "extracted_text_length": len(extracted_text),
+        "extraction_status": "completed",
+        "status": "uploaded",
     }
+
 
 @router.get("/")
 def list_documents():
+    """
+    Return metadata for all registered documents.
+    """
+
     documents = load_documents()
 
     return {
