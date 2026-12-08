@@ -10,6 +10,9 @@ from backend.app.core.storage import (
 from backend.app.ingestion.extractor import extract_text
 from backend.app.ingestion.models import DocumentMetadata
 from backend.app.ingestion.registry import add_document, load_documents
+from backend.app.ingestion.chunker import chunk_text
+from backend.app.ingestion.chunk_storage import save_chunks
+from backend.app.ingestion.chunk_storage import load_chunks
 
 
 router = APIRouter(
@@ -92,6 +95,22 @@ async def upload_document(file: UploadFile = File(...)):
         text=extracted_text,
     )
 
+
+    # Split extracted text into chunks
+    chunks = chunk_text(
+        text=extracted_text,
+        document_id=document_id,
+        chunk_size=1000,
+        chunk_overlap=150,
+    )
+
+    # Save chunks locally
+    save_chunks(
+        document_id=document_id,
+        chunks=chunks,
+    )
+
+
     # Create document metadata
     metadata = DocumentMetadata(
         document_id=document_id,
@@ -112,6 +131,8 @@ async def upload_document(file: UploadFile = File(...)):
         "extracted_text_length": len(extracted_text),
         "extraction_status": "completed",
         "status": "uploaded",
+        "chunk_count": len(chunks),
+        "chunking_status": "completed",
     }
 
 
@@ -128,5 +149,28 @@ def list_documents():
         "documents": [
             document.model_dump(mode="json")
             for document in documents
+        ],
+    }
+
+@router.get("/{document_id}/chunks")
+def get_document_chunks(document_id: str):
+    """
+    Return chunks for a specific document.
+    """
+
+    chunks = load_chunks(document_id)
+
+    if not chunks:
+        raise HTTPException(
+            status_code=404,
+            detail="No chunks found for this document.",
+        )
+
+    return {
+        "document_id": document_id,
+        "total_chunks": len(chunks),
+        "chunks": [
+            chunk.model_dump(mode="json")
+            for chunk in chunks
         ],
     }
