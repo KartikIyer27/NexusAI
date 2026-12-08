@@ -21,9 +21,9 @@ env/
 .vscode/
 .idea/
 
-# Generated data and model artifacts
-data/*
-!data/.gitkeep
+# Uploaded documents: keep local, never commit user files
+data/uploads/*
+!data/uploads/.gitkeep
 
 models/
 checkpoints/
