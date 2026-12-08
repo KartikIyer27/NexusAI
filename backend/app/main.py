@@ -1,18 +1,21 @@
 
 from fastapi import FastAPI
 
+from backend.app.core.config import settings
+
+
 app = FastAPI(
-    title="NEXUS AI",
+    title=settings.app_name,
     description="Agentic Knowledge and Workflow Copilot",
-    version="0.1.0",
+    version=settings.app_version,
 )
 
 
 @app.get("/")
 def root():
     return {
-        "project": "NEXUS AI",
-        "message": "Agentic Knowledge and Workflow Copilot",
+        "project": settings.app_name,
+        "version": settings.app_version,
         "status": "running",
     }
 
@@ -21,4 +24,5 @@ def root():
 def health_check():
     return {
         "status": "healthy",
+        "environment": settings.environment,
     }
