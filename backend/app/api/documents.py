@@ -1,10 +1,12 @@
 
 from pathlib import Path
 
+
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from backend.app.core.storage import save_upload
-
+from backend.app.ingestion.models import DocumentMetadata
+from backend.app.ingestion.registry import add_document, load_documents
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -46,10 +48,31 @@ async def upload_document(file: UploadFile = File(...)):
         filename=file.filename,
         content=content,
     )
+    metadata = DocumentMetadata(
+    document_id=document_id,
+    filename=file.filename,
+    file_type=extension.lstrip("."),
+    size_bytes=len(content),
+    storage_path=str(file_path),
+    )
+
+    add_document(metadata)
 
     return {
-        "document_id": document_id,
-        "filename": file.filename,
-        "size_bytes": len(content),
-        "status": "uploaded",
+    "document_id": document_id,
+    "filename": file.filename,
+    "size_bytes": len(content),
+    "status": "uploaded",
+    }
+
+@router.get("/")
+def list_documents():
+    documents = load_documents()
+
+    return {
+        "total": len(documents),
+        "documents": [
+            document.model_dump(mode="json")
+            for document in documents
+        ],
     }

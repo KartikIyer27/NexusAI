@@ -23,6 +23,7 @@ env/
 
 # Uploaded documents: keep local, never commit user files
 data/uploads/*
+data/document_registry.json
 !data/uploads/.gitkeep
 
 models/
