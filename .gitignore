@@ -27,6 +27,8 @@ data/document_registry.json
 !data/uploads/.gitkeep
 data/extracted/*
 data/chunks/*
+data/embedding/*
+!data/embeddings/.gitkeep
 
 models/
 checkpoints/
