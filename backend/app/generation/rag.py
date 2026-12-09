@@ -1,0 +1,100 @@
+
+from backend.app.retrieval.search import retrieve
+from backend.app.generation.llm_provider import generate_text
+
+
+def generate_answer(
+    query: str,
+    top_k: int = 5,
+) -> dict:
+    """
+    Retrieve relevant document chunks and generate
+    an answer grounded in those chunks using Gemini.
+    """
+
+    if not query.strip():
+        raise ValueError("Query cannot be empty.")
+
+    # Step 1: Retrieve relevant chunks
+    retrieved_chunks = retrieve(
+        query=query,
+        top_k=top_k,
+    )
+
+    if not retrieved_chunks:
+        return {
+            "query": query,
+            "answer": (
+                "I could not find relevant information "
+                "in the uploaded documents."
+            ),
+            "sources": [],
+        }
+
+    # Step 2: Prepare context and source references
+    context_parts = []
+    sources = []
+
+    for index, chunk in enumerate(
+        retrieved_chunks,
+        start=1,
+    ):
+        source_label = f"S{index}"
+
+        context_parts.append(
+            f"[{source_label}]\n"
+            f"Document ID: {chunk['document_id']}\n"
+            f"Chunk index: {chunk['chunk_index']}\n"
+            f"Content:\n{chunk['text']}"
+        )
+
+        sources.append({
+            "source": source_label,
+            "document_id": chunk["document_id"],
+            "chunk_index": chunk["chunk_index"],
+            "similarity_score": chunk["similarity_score"],
+        })
+
+    context = "\n\n".join(context_parts)
+
+    # Step 3: Define system instructions
+    system_prompt = """
+You are NEXUS AI, a document-grounded assistant.
+
+Answer the user's question using only the
+provided document context.
+
+Rules:
+1. Do not invent facts absent from the context.
+2. If the context does not contain the answer,
+   clearly state that there is insufficient information.
+3. Cite supporting passages using source labels
+   such as [S1] or [S2].
+4. Only cite sources that support your statements.
+5. Be clear, accurate, and concise.
+"""
+
+    # Step 4: Build the user prompt
+    user_prompt = f"""
+Question:
+{query}
+
+Document context:
+{context}
+
+Answer the question using the document context.
+Include source labels in your answer.
+"""
+
+    # Step 5: Generate answer using Gemini
+    answer = generate_text(
+        system_instruction=system_prompt,
+        user_prompt=user_prompt,
+    )
+
+    # Step 6: Return answer and source metadata
+    return {
+        "query": query,
+        "answer": answer,
+        "sources": sources,
+    }
