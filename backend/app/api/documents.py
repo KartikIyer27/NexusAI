@@ -17,6 +17,11 @@ from backend.app.ingestion.chunk_storage import load_chunks
 from backend.app.core.storage import delete_document_files
 from backend.app.ingestion.chunk_storage import delete_chunks
 from backend.app.ingestion.registry import delete_document
+from backend.app.ingestion.embeddings import embed_texts
+from backend.app.ingestion.embedding_storage import (
+    save_embeddings,
+    delete_embeddings,
+)
 
 
 router = APIRouter(
@@ -114,6 +119,17 @@ async def upload_document(file: UploadFile = File(...)):
         chunks=chunks,
     )
 
+    # Generate an embedding for every chunk
+    chunk_texts = [chunk.text for chunk in chunks]
+
+    embeddings = embed_texts(chunk_texts)
+
+    # Save embeddings for this document
+    save_embeddings(
+        document_id=document_id,
+        embeddings=embeddings,
+    )
+
 
     # Create document metadata
     metadata = DocumentMetadata(
@@ -137,6 +153,8 @@ async def upload_document(file: UploadFile = File(...)):
         "status": "uploaded",
         "chunk_count": len(chunks),
         "chunking_status": "completed",
+        "embedding_count": len(embeddings),
+        "embedding_status": "completed",
     }
 
 
@@ -198,6 +216,7 @@ def delete_document_endpoint(document_id: str):
     # Delete associated files
     delete_document_files(document_id)
     delete_chunks(document_id)
+    delete_embeddings(document_id)
 
     # Remove metadata from registry
     delete_document(document_id)
