@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from backend.app.api.routes import router
 from backend.app.api.documents import router as documents_router
 from backend.app.core.config import settings
-
+from backend.app.api.retrieval import router as retrieval_router
 
 app = FastAPI(
     title=settings.app_name,
@@ -14,3 +14,4 @@ app = FastAPI(
 
 app.include_router(router)
 app.include_router(documents_router)
+app.include_router(retrieval_router)
