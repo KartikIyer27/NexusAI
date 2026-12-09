@@ -38,3 +38,23 @@ def add_document(document: DocumentMetadata) -> None:
     documents = load_documents()
     documents.append(document)
     save_documents(documents)
+
+
+def delete_document(document_id: str) -> bool:
+    """
+    Remove a document from the registry.
+    Returns True if the document existed.
+    """
+    documents = load_documents()
+
+    updated_documents = [
+        document
+        for document in documents
+        if document.document_id != document_id
+    ]
+
+    if len(updated_documents) == len(documents):
+        return False
+
+    save_documents(updated_documents)
+    return True

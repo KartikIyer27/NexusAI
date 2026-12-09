@@ -14,6 +14,10 @@ from backend.app.ingestion.chunker import chunk_text
 from backend.app.ingestion.chunk_storage import save_chunks
 from backend.app.ingestion.chunk_storage import load_chunks
 
+from backend.app.core.storage import delete_document_files
+from backend.app.ingestion.chunk_storage import delete_chunks
+from backend.app.ingestion.registry import delete_document
+
 
 router = APIRouter(
     prefix="/documents",
@@ -173,4 +177,32 @@ def get_document_chunks(document_id: str):
             chunk.model_dump(mode="json")
             for chunk in chunks
         ],
+    }
+
+@router.delete("/{document_id}")
+def delete_document_endpoint(document_id: str):
+    # First check whether the document exists
+    documents = load_documents()
+
+    document_exists = any(
+        document.document_id == document_id
+        for document in documents
+    )
+
+    if not document_exists:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found.",
+        )
+
+    # Delete associated files
+    delete_document_files(document_id)
+    delete_chunks(document_id)
+
+    # Remove metadata from registry
+    delete_document(document_id)
+
+    return {
+        "document_id": document_id,
+        "message": "Document and associated files deleted successfully.",
     }

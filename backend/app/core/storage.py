@@ -35,3 +35,22 @@ def save_extracted_text(document_id: str, text: str) -> Path:
     text_path.write_text(text, encoding="utf-8")
 
     return text_path
+
+def delete_document_files(document_id: str) -> None:
+    """
+    Delete the original uploaded file and extracted text
+    associated with a document.
+    """
+    from pathlib import Path
+
+    # Delete original uploaded file
+    for file_path in UPLOAD_DIR.glob(f"{document_id}.*"):
+        if file_path.is_file():
+            file_path.unlink()
+
+    # Delete extracted text
+    extracted_dir = PROJECT_ROOT / "data" / "extracted"
+    extracted_path = extracted_dir / f"{document_id}.txt"
+
+    if extracted_path.exists():
+        extracted_path.unlink()

@@ -49,3 +49,12 @@ def load_chunks(document_id: str) -> list[TextChunk]:
         TextChunk.model_validate(item)
         for item in data
     ]
+
+def delete_chunks(document_id: str) -> None:
+    """
+    Delete the stored chunks for a document.
+    """
+    chunk_path = CHUNKS_DIR / f"{document_id}.json"
+
+    if chunk_path.exists():
+        chunk_path.unlink()
