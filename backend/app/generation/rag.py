@@ -19,6 +19,7 @@ def generate_answer(
     retrieved_chunks = retrieve(
         query=query,
         top_k=top_k,
+        min_score=0.30,
     )
 
     if not retrieved_chunks:

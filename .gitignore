@@ -30,6 +30,9 @@ data/chunks/*
 data/embedding/*
 !data/embeddings/.gitkeep
 
+data/chunks/*.json
+data/embeddings/*.json
+
 models/
 checkpoints/
 *.pt
