@@ -201,9 +201,10 @@ DOCUMENT CHUNKS:
     # --------------------------------------------------
 
     response_text = generate_text(
-        system_instruction=SYSTEM_INSTRUCTION,
-        user_prompt=user_prompt,
-    )
+    system_instruction=SYSTEM_INSTRUCTION,
+    user_prompt=user_prompt,
+    response_mime_type="application/json",
+)
 
     # --------------------------------------------------
     # 5. Parse and validate Gemini response
