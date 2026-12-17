@@ -4,6 +4,10 @@ from pydantic import BaseModel, Field
 
 from backend.app.evaluation.models import QuestionCategory
 
+from backend.app.evaluation.comparison_service import (
+    compare_evaluation_methods,
+)
+
 from backend.app.evaluation.dataset_service import (
     create_evaluation_dataset,
     add_generated_questions,
@@ -232,9 +236,28 @@ def dataset_summary(dataset_id: str):
     except Exception as exc:
         handle_service_error(exc)
 
+# --------------------------------------------------
+# 6. Compare retrieval methods
+# --------------------------------------------------
+
+
+@router.get("/datasets/{dataset_id}/compare")
+def compare_methods(
+    dataset_id: str,
+    top_k: int = 5,
+):
+
+    try:
+        return compare_evaluation_methods(
+            dataset_id=dataset_id,
+            top_k=top_k,
+        )
+
+    except Exception as exc:
+        handle_service_error(exc)
 
 # --------------------------------------------------
-# 6. Update question
+# 7. Update question
 # --------------------------------------------------
 
 
@@ -266,7 +289,7 @@ def edit_question(
 
 
 # --------------------------------------------------
-# 7. Verify question
+# 8. Verify question
 # --------------------------------------------------
 
 
@@ -296,7 +319,7 @@ def approve_question(
 
 
 # --------------------------------------------------
-# 8. Reject question
+# 9. Reject question
 # --------------------------------------------------
 
 
