@@ -183,7 +183,7 @@ async def upload_document(
 
         suggestions_status = "failed"
 
-        return {
+    return {
         "document_id": document_id,
         "filename": file.filename,
         "size_bytes": len(content),
