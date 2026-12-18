@@ -7,6 +7,12 @@ from backend.app.ingestion.chunk_storage import load_chunks
 from backend.app.ingestion.models import TextChunk
 from backend.app.ingestion.registry import load_documents
 
+import logging
+
+from backend.app.suggestions.question_storage import (
+    save_suggestions,
+)
+
 
 # --------------------------------------------------
 # Configuration
@@ -312,3 +318,50 @@ DOCUMENT DATA:
     # 9. Return generated questions
 
     return questions
+
+def generate_and_store_suggestions(
+    document_id: str,
+) -> None:
+
+    logger = logging.getLogger(__name__)
+
+    try:
+
+        save_suggestions(
+            document_id,
+            status="processing",
+        )
+
+        questions = generate_suggested_questions(
+            document_id
+        )
+
+        if not any(
+            doc.document_id == document_id
+            for doc in load_documents()
+        ):
+            return
+
+        save_suggestions(
+            document_id,
+            questions=questions,
+            status="completed",
+        )
+
+    except Exception:
+
+        logger.exception(
+            "Suggestion generation failed for %s",
+            document_id,
+        )
+
+        if any(
+            doc.document_id == document_id
+            for doc in load_documents()
+        ):
+
+            save_suggestions(
+                document_id,
+                status="failed",
+                error="Question generation failed. Please retry.",
+            )
