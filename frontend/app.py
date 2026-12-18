@@ -1,7 +1,14 @@
 import streamlit as st
-import requests
-import plotly.express as px
-import pandas as pd
+
+from api_client import (
+    APIError,
+    list_documents,
+    upload_document,
+    delete_document,
+    get_suggestions,
+    generate_suggestions,
+    ask_question,
+)
 
 
 # --------------------------------------------------
@@ -9,543 +16,480 @@ import pandas as pd
 # --------------------------------------------------
 
 st.set_page_config(
-    page_title="NEXUS AI | Evaluation Dashboard",
+    page_title="NEXUS AI",
     page_icon="🧠",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 
 # --------------------------------------------------
-# Backend configuration
+# Session state
 # --------------------------------------------------
 
-API_BASE_URL = "http://127.0.0.1:8000"
+defaults = {
+    "chat_histories": {},
+    "suggestion_records": {},
+    "selected_document": None,
+    "queued_question": None,
+    "upload_key": 0,
+}
+
+for key, value in defaults.items():
+
+    if key not in st.session_state:
+        st.session_state[key] = value
 
 
 # --------------------------------------------------
-# Page header
+# Sidebar: document upload
 # --------------------------------------------------
 
-st.title("🧠 NEXUS AI")
-st.subheader("Retrieval Evaluation Dashboard")
+with st.sidebar:
 
-st.markdown(
-    """
-    Compare different retrieval strategies used in NEXUS AI.
+    st.title("🧠 NEXUS AI")
 
-    Evaluate semantic retrieval, hybrid retrieval, and reranking
-    using your verified evaluation datasets.
-    """
+    st.header("Documents")
+
+    uploaded_file = st.file_uploader(
+        "Upload a document",
+        type=["pdf", "txt", "md"],
+        key=f"upload_{st.session_state.upload_key}",
+        help="Maximum file size: 10 MB",
+    )
+
+    if st.button(
+        "Upload document",
+        type="primary",
+        use_container_width=True,
+        disabled=uploaded_file is None,
+    ):
+
+        if uploaded_file.size > 10 * 1024 * 1024:
+
+            st.error("File exceeds the 10 MB limit.")
+
+        else:
+
+            try:
+
+                with st.spinner("Processing document..."):
+
+                    result = upload_document(
+                        uploaded_file
+                    )
+
+                st.session_state.selected_document = (
+                    result["document_id"]
+                )
+
+                st.session_state.upload_key += 1
+
+                st.toast("Document uploaded successfully.")
+
+                st.rerun()
+
+            except APIError as exc:
+
+                st.error(str(exc))
+
+    if st.button(
+        "Refresh documents",
+        use_container_width=True,
+    ):
+        st.rerun()
+
+    st.divider()
+
+
+# --------------------------------------------------
+# Load documents
+# --------------------------------------------------
+
+try:
+
+    documents = list_documents()
+
+except APIError as exc:
+
+    st.error(str(exc))
+
+    st.code(
+        "uvicorn backend.app.main:app --reload",
+        language="powershell",
+    )
+
+    st.stop()
+
+
+document_map = {
+    document["document_id"]: document
+    for document in documents
+}
+
+
+# --------------------------------------------------
+# Empty state
+# --------------------------------------------------
+
+if not documents:
+
+    st.title("Welcome to NEXUS AI")
+
+    st.write(
+        "Upload a document to explore its content, "
+        "discover suggested questions and receive "
+        "answers with source references."
+    )
+
+    st.info(
+        "Upload a PDF, TXT or Markdown document "
+        "using the sidebar to get started."
+    )
+
+    st.stop()
+
+
+# --------------------------------------------------
+# Sidebar: document selection
+# --------------------------------------------------
+
+if (
+    st.session_state.selected_document
+    not in document_map
+):
+
+    st.session_state.selected_document = (
+        documents[0]["document_id"]
+    )
+
+
+with st.sidebar:
+
+    selected_document = st.selectbox(
+        "Select document",
+        options=list(document_map.keys()),
+        format_func=lambda document_id: (
+            f"{document_map[document_id]['filename']} "
+            f"({document_id[:8]})"
+        ),
+        key="selected_document",
+    )
+
+    selected_metadata = document_map[
+        selected_document
+    ]
+
+    st.caption(
+        f"File type: "
+        f"{selected_metadata['file_type'].upper()}"
+    )
+
+    st.caption(
+        f"Size: "
+        f"{selected_metadata['size_bytes'] / 1024:.1f} KB"
+    )
+
+    st.divider()
+
+    if st.button(
+        "Clear conversation",
+        use_container_width=True,
+    ):
+
+        st.session_state.chat_histories[
+            selected_document
+        ] = []
+
+        st.rerun()
+
+    with st.expander("Delete document"):
+
+        confirm_delete = st.checkbox(
+            "Confirm deletion",
+            key=f"delete_confirm_{selected_document}",
+        )
+
+        if st.button(
+            "Delete permanently",
+            disabled=not confirm_delete,
+            key=f"delete_{selected_document}",
+            use_container_width=True,
+        ):
+
+            try:
+
+                delete_document(selected_document)
+
+                st.session_state.chat_histories.pop(
+                    selected_document,
+                    None,
+                )
+
+                st.session_state.suggestion_records.pop(
+                    selected_document,
+                    None,
+                )
+
+                st.toast("Document deleted.")
+
+                st.rerun()
+
+            except APIError as exc:
+
+                st.error(str(exc))
+
+
+# --------------------------------------------------
+# Main page
+# --------------------------------------------------
+
+st.title("NEXUS AI")
+
+st.subheader(
+    selected_metadata["filename"]
+)
+
+st.caption(
+    "Ask questions and receive document-grounded "
+    "answers with source references."
 )
 
 st.divider()
 
 
 # --------------------------------------------------
-# Sidebar
+# Suggested questions
 # --------------------------------------------------
 
-st.sidebar.title("Configuration")
+@st.fragment(run_every="3s")
+def display_suggestions(document_id):
 
-dataset_id = st.sidebar.text_input(
-    "Evaluation Dataset ID",
-    placeholder="Enter your dataset ID",
-)
+    st.markdown("### Suggested questions")
 
-top_k = st.sidebar.selectbox(
-    "Top K",
-    options=[3, 5, 10, 15],
-    index=1,
-)
+    records = st.session_state.suggestion_records
 
-compare_button = st.sidebar.button(
-    "Compare Retrieval Methods",
-    type="primary",
-    use_container_width=True,
-)
+    record = records.get(document_id)
 
-
-# --------------------------------------------------
-# Backend API connection
-# --------------------------------------------------
-
-def fetch_comparison(dataset_id: str, top_k: int):
-
-    url = (
-        f"{API_BASE_URL}/evaluation/datasets/"
-        f"{dataset_id}/compare"
+    should_fetch = (
+        document_id not in records
+        or (
+            record is not None
+            and record["status"] in {
+                "pending",
+                "processing",
+            }
+        )
     )
 
-    response = requests.get(
-        url,
-        params={"top_k": top_k},
-        timeout=30,
-    )
+    try:
 
-    response.raise_for_status()
+        if should_fetch:
 
-    return response.json()
+            record = get_suggestions(
+                document_id
+            )
+
+            records[document_id] = record
+
+        if record is None:
+
+            st.info(
+                "Suggestions are not available yet."
+            )
+
+            if st.button(
+                "Generate suggested questions",
+                key=f"generate_{document_id}",
+            ):
+
+                records[document_id] = (
+                    generate_suggestions(document_id)
+                )
+
+                st.rerun()
+
+            return
+
+        status = record["status"]
+
+        if status in {"pending", "processing"}:
+
+            st.info(
+                "Generating suggested questions..."
+            )
+
+        elif status == "failed":
+
+            st.warning(
+                record.get("error")
+                or "Question generation failed."
+            )
+
+            if st.button(
+                "Retry generation",
+                key=f"retry_{document_id}",
+            ):
+
+                records[document_id] = (
+                    generate_suggestions(document_id)
+                )
+
+                st.rerun()
+
+        elif status == "completed":
+
+            for index, question in enumerate(
+                record["questions"]
+            ):
+
+                if st.button(
+                    question,
+                    key=f"suggestion_{document_id}_{index}",
+                    use_container_width=True,
+                ):
+
+                    st.session_state.queued_question = (
+                        document_id,
+                        question,
+                    )
+
+                    st.rerun()
+
+    except APIError as exc:
+
+        st.error(str(exc))
+
+
+display_suggestions(selected_document)
+
+st.divider()
 
 
 # --------------------------------------------------
-# Dashboard content
+# Conversation history
 # --------------------------------------------------
 
-if compare_button:
+history = st.session_state.chat_histories.setdefault(
+    selected_document,
+    [],
+)
 
-    if not dataset_id.strip():
 
-        st.warning("Please enter an evaluation dataset ID.")
+def display_sources(sources):
 
-    else:
+    if not sources:
+        return
+
+    with st.expander(
+        f"Sources ({len(sources)})"
+    ):
+
+        for source in sources:
+
+            st.markdown(
+                f"**[{source['source']}] — "
+                f"Chunk {source['chunk_index']}**"
+            )
+
+            st.caption(
+                f"Similarity score: "
+                f"{source['similarity_score']:.4f}"
+            )
+
+            st.text(
+                source.get(
+                    "text",
+                    "Source passage unavailable.",
+                )
+            )
+
+            st.divider()
+
+
+for message in history:
+
+    with st.chat_message(message["role"]):
+
+        st.markdown(message["content"])
+
+        if message["role"] == "assistant":
+
+            display_sources(
+                message.get("sources", [])
+            )
+
+
+# --------------------------------------------------
+# Custom or suggested question
+# --------------------------------------------------
+
+custom_question = st.chat_input(
+    "Ask anything about this document..."
+)
+
+queued = st.session_state.queued_question
+
+st.session_state.queued_question = None
+
+suggested_question = None
+
+if queued and queued[0] == selected_document:
+
+    suggested_question = queued[1]
+
+question = (
+    custom_question
+    or suggested_question
+)
+
+
+# --------------------------------------------------
+# Generate answer
+# --------------------------------------------------
+
+if question and question.strip():
+
+    history.append({
+        "role": "user",
+        "content": question,
+    })
+
+    with st.chat_message("user"):
+
+        st.markdown(question)
+
+    with st.chat_message("assistant"):
 
         try:
 
-            with st.spinner("Fetching evaluation results..."):
-
-                result = fetch_comparison(
-                    dataset_id=dataset_id.strip(),
-                    top_k=top_k,
-                )
-
-            st.session_state["comparison_result"] = result
-
-            st.success("Evaluation results loaded successfully!")
-
-        except requests.exceptions.ConnectionError:
-
-            st.error(
-                "Cannot connect to the FastAPI backend. "
-                "Please make sure the backend server is running."
-            )
-
-        except requests.exceptions.HTTPError as exc:
-
-            st.error(
-                f"API returned an error: {exc.response.text}"
-            )
-
-        except requests.exceptions.RequestException as exc:
-
-            st.error(f"Request failed: {exc}")
-
-
-# --------------------------------------------------
-# Display comparison results
-# --------------------------------------------------
-
-if "comparison_result" in st.session_state:
-
-    result = st.session_state["comparison_result"]
-
-    st.header("Evaluation Overview")
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Methods Compared",
-        len(result["methods_compared"]),
-    )
-
-    col2.metric(
-        "Top K",
-        result["top_k"],
-    )
-
-    col3.metric(
-        "Dataset ID",
-        result["dataset_id"][:8] + "...",
-    )
-
-    st.divider()
-
-    st.header("Retrieval Method Comparison")
-
-    comparison = result["comparison"]
-
-    metric_names = sorted(
-        {
-            metric
-            for method_result in comparison.values()
-            for metric in method_result["average_metrics"]
-        }
-    )
-
-    rows = []
-
-    for method, details in comparison.items():
-
-        row = {
-            "Retrieval Method": method,
-        }
-
-        row.update(details["average_metrics"])
-
-        rows.append(row)
-
-    st.dataframe(
-        rows,
-        use_container_width=True,
-        hide_index=True,
-    )
-
-    st.divider()
-
-    st.header("Best Performing Methods")
-
-        # --------------------------------------------------
-    # Interactive metric visualizations
-    # --------------------------------------------------
-
-    st.divider()
-
-    st.header("Performance Visualization")
-
-    chart_data = []
-
-    for method, details in comparison.items():
-
-        for metric, score in details["average_metrics"].items():
-
-            chart_data.append({
-                "Method": method,
-                "Metric": metric,
-                "Score": score,
-            })
-
-    chart_df = pd.DataFrame(chart_data)
-
-    if not chart_df.empty:
-
-        # Grouped bar chart
-        st.subheader("Retrieval Metrics Comparison")
-
-        fig = px.bar(
-            chart_df,
-            x="Metric",
-            y="Score",
-            color="Method",
-            barmode="group",
-            text_auto=".3f",
-            title="Performance Across Retrieval Methods",
-        )
-
-        fig.update_layout(
-            yaxis_title="Score",
-            xaxis_title="Evaluation Metric",
-            yaxis=dict(range=[0, 1.05]),
-            legend_title="Retrieval Method",
-        )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True,
-        )
-
-        # Individual metric comparison
-        st.subheader("Select a Metric")
-
-        selected_metric = st.selectbox(
-            "Metric",
-            options=sorted(chart_df["Metric"].unique()),
-        )
-
-        metric_df = chart_df[
-            chart_df["Metric"] == selected_metric
-        ]
-
-        metric_fig = px.bar(
-            metric_df,
-            x="Method",
-            y="Score",
-            color="Method",
-            text_auto=".3f",
-            title=f"{selected_metric} Comparison",
-        )
-
-        metric_fig.update_layout(
-            yaxis=dict(range=[0, 1.05]),
-            showlegend=False,
-        )
-
-        st.plotly_chart(
-            metric_fig,
-            use_container_width=True,
-        )
-
-    else:
-
-        st.warning("No metric data available for visualization.")
-
-    best_methods = result["best_methods"]
-
-    cols = st.columns(len(best_methods))
-
-    for col, (metric, details) in zip(cols, best_methods.items()):
-
-        col.metric(
-            label=metric,
-            value=f"{details['score']:.4f}",
-            help=f"Best method: {details['method']}",
-        )
-
-    st.divider()
-
-        # --------------------------------------------------
-    # Question-level retrieval analysis
-    # --------------------------------------------------
-
-    st.divider()
-
-    st.header("Question-Level Analysis")
-
-    available_methods = list(comparison.keys())
-
-    selected_method = st.selectbox(
-        "Select retrieval method",
-        options=available_methods,
-        key="question_analysis_method",
-    )
-
-    question_results = comparison[selected_method].get(
-        "question_results", []
-    )
-
-    if question_results:
-
-        for index, question in enumerate(question_results, start=1):
-
-            with st.expander(
-                f"Question {index}: {question['query']}"
+            with st.spinner(
+                "Searching document and generating answer..."
             ):
 
-                st.write(
-                    f"**Question ID:** {question['question_id']}"
+                result = ask_question(
+                    document_id=selected_document,
+                    query=question,
+                    top_k=5,
                 )
 
-                st.write(
-                    f"**Category:** {question['category']}"
-                )
+            answer = result["answer"]
 
-                col1, col2 = st.columns(2)
-
-                col1.write("**Relevant chunks**")
-                col1.write(
-                    question["relevant_chunk_ids"]
-                )
-
-                col2.write("**Retrieved chunks**")
-                col2.write(
-                    question["retrieved_chunk_ids"]
-                )
-
-                st.write("**Retrieval metrics**")
-
-                metric_columns = st.columns(
-                    len(question["metrics"])
-                )
-
-                for col, (metric, score) in zip(
-                    metric_columns,
-                    question["metrics"].items(),
-                ):
-
-                    col.metric(
-                        metric,
-                        f"{score:.4f}",
-                    )
-
-                retrieved = set(
-                    question["retrieved_chunk_ids"]
-                )
-
-                relevant = set(
-                    question["relevant_chunk_ids"]
-                )
-
-                correctly_retrieved = retrieved & relevant
-                missed_chunks = relevant - retrieved
-
-                st.write(
-                    f"**Correctly retrieved:** "
-                    f"{sorted(correctly_retrieved)}"
-                )
-
-                st.write(
-                    f"**Missed relevant chunks:** "
-                    f"{sorted(missed_chunks)}"
-                )
-
-    else:
-
-        st.info(
-            "No answerable question-level results are available."
-        )
-
-        # --------------------------------------------------
-    # Side-by-side ranking comparison
-    # --------------------------------------------------
-
-    st.divider()
-
-    st.header("Retrieval Ranking Comparison")
-
-    methods = list(comparison.keys())
-
-    if len(methods) >= 2:
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-            method_a = st.selectbox(
-                "First retrieval method",
-                options=methods,
-                index=methods.index("hybrid")
-                if "hybrid" in methods else 0,
-                key="ranking_method_a",
+            sources = result.get(
+                "sources",
+                [],
             )
 
-        with col2:
-            method_b = st.selectbox(
-                "Second retrieval method",
-                options=methods,
-                index=methods.index("reranked")
-                if "reranked" in methods else 1,
-                key="ranking_method_b",
-            )
+            st.markdown(answer)
 
-        question_ids = {
-            item["question_id"]
-            for item in comparison[method_a]["question_results"]
-        }
+            display_sources(sources)
 
-        question_ids &= {
-            item["question_id"]
-            for item in comparison[method_b]["question_results"]
-        }
+            history.append({
+                "role": "assistant",
+                "content": answer,
+                "sources": sources,
+            })
 
-        if question_ids:
+        except APIError as exc:
 
-            selected_question_id = st.selectbox(
-                "Select question",
-                options=sorted(question_ids),
-                key="ranking_question",
-            )
-
-            def get_question(method, question_id):
-                return next(
-                    item
-                    for item in comparison[method]["question_results"]
-                    if item["question_id"] == question_id
-                )
-
-            result_a = get_question(
-                method_a,
-                selected_question_id,
-            )
-
-            result_b = get_question(
-                method_b,
-                selected_question_id,
-            )
-
-            col1, col2 = st.columns(2)
-
-            for col, method, question_result in [
-                (col1, method_a, result_a),
-                (col2, method_b, result_b),
-            ]:
-
-                with col:
-
-                    st.subheader(method.title())
-
-                    retrieved = question_result[
-                        "retrieved_chunk_ids"
-                    ]
-
-                    relevant = set(
-                        question_result["relevant_chunk_ids"]
-                    )
-
-                    for rank, chunk_id in enumerate(
-                        retrieved,
-                        start=1,
-                    ):
-
-                        if chunk_id in relevant:
-                            st.success(
-                                f"Rank {rank} | Chunk {chunk_id} "
-                                f"✓ Relevant"
-                            )
-                        else:
-                            st.write(
-                                f"Rank {rank} | Chunk {chunk_id}"
-                            )
-
-            relevant_chunks = set(
-                result_a["relevant_chunk_ids"]
-            )
-
-            rank_a = next(
-                (
-                    index
-                    for index, chunk_id in enumerate(
-                        result_a["retrieved_chunk_ids"],
-                        start=1,
-                    )
-                    if chunk_id in relevant_chunks
-                ),
-                None,
-            )
-
-            rank_b = next(
-                (
-                    index
-                    for index, chunk_id in enumerate(
-                        result_b["retrieved_chunk_ids"],
-                        start=1,
-                    )
-                    if chunk_id in relevant_chunks
-                ),
-                None,
-            )
-
-            st.subheader("Ranking Improvement")
-
-            col1, col2 = st.columns(2)
-
-            col1.metric(
-                f"{method_a.title()} relevant rank",
-                rank_a if rank_a is not None else "Not found",
-            )
-
-            col2.metric(
-                f"{method_b.title()} relevant rank",
-                rank_b if rank_b is not None else "Not found",
-            )
-
-        else:
-
-            st.info(
-                "No common evaluated questions exist "
-                "between these two methods."
-            )
-
-    else:
-
-        st.info("At least two retrieval methods are required.")
-
-        
-    st.header("Evaluation Details")
-
-    with st.expander("View complete API response"):
-
-        st.json(result)
-
-else:
-
-    st.info(
-        "Enter an evaluation dataset ID in the sidebar "
-        "and click Compare Retrieval Methods to begin."
-    )
+            st.error(str(exc))
