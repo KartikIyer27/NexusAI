@@ -23,6 +23,19 @@ from backend.app.ingestion.embedding_storage import (
     delete_embeddings,
 )
 
+import logging
+
+from fastapi import BackgroundTasks
+
+from backend.app.suggestions.question_service import (
+    generate_and_store_suggestions,
+)
+
+from backend.app.suggestions.question_storage import (
+    save_suggestions,
+    delete_suggestions,
+)
+
 
 router = APIRouter(
     prefix="/documents",
@@ -34,7 +47,10 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 
 @router.post("/upload")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+):
     """
     Upload a document, extract its text, and register its metadata.
     """
@@ -144,7 +160,30 @@ async def upload_document(file: UploadFile = File(...)):
     # Register document metadata
     add_document(metadata)
 
-    return {
+    suggestions_status = "pending"
+
+    try:
+
+        save_suggestions(
+            document_id,
+            status="pending",
+        )
+
+        background_tasks.add_task(
+            generate_and_store_suggestions,
+            document_id,
+        )
+
+    except Exception:
+
+        logging.getLogger(__name__).exception(
+            "Could not schedule suggestion generation for %s",
+            document_id,
+        )
+
+        suggestions_status = "failed"
+
+        return {
         "document_id": document_id,
         "filename": file.filename,
         "size_bytes": len(content),
@@ -155,6 +194,7 @@ async def upload_document(file: UploadFile = File(...)):
         "chunking_status": "completed",
         "embedding_count": len(embeddings),
         "embedding_status": "completed",
+        "suggestions_status": suggestions_status,
     }
 
 
@@ -220,6 +260,7 @@ def delete_document_endpoint(document_id: str):
 
     # Remove metadata from registry
     delete_document(document_id)
+    delete_suggestions(document_id)
 
     return {
         "document_id": document_id,

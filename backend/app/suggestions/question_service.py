@@ -288,6 +288,12 @@ DOCUMENT DATA:
         response_mime_type="application/json",
     )
 
+    if not any(
+        doc.document_id == document_id
+        for doc in load_documents()
+    ):
+        return
+
     # 7. Parse and validate structured response
 
     try:
