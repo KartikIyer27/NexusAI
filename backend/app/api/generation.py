@@ -12,6 +12,12 @@ router = APIRouter(
 
 
 class GenerationRequest(BaseModel):
+    document_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Document to query",
+    )
+    
     query: str = Field(
         min_length=1,
         description="Question about uploaded documents",
@@ -33,6 +39,7 @@ def generate_document_answer(
         result = generate_answer(
             query=request.query,
             top_k=request.top_k,
+            document_id=request.document_id,
         )
 
         return result
