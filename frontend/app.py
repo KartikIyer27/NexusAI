@@ -471,6 +471,13 @@ if question and question.strip():
                     document_id=selected_document,
                     query=question,
                     top_k=5,
+                    history=[
+                        {
+                            "role": message["role"],
+                            "content": message["content"][:4000],
+                        }
+                        for message in history[:-1][-6:]
+                    ],
                 )
 
             answer = result["answer"]

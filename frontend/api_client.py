@@ -112,6 +112,7 @@ def ask_question(
     document_id,
     query,
     top_k=5,
+    history=None,
 ):
 
     return request(
@@ -122,5 +123,6 @@ def ask_question(
             "document_id": document_id,
             "query": query,
             "top_k": top_k,
+            "history": history or [],
         },
     )
