@@ -1,7 +1,9 @@
 import logging
 from time import perf_counter
 
-from backend.app.retrieval.search import retrieve
+from backend.app.retrieval.reranked_search import (
+    retrieve_reranked,
+)
 from backend.app.generation.llm_provider import generate_text
 from backend.app.generation.query_rewriter import rewrite_query
 from backend.app.ingestion.registry import load_documents
@@ -60,9 +62,10 @@ def generate_answer(
 
     retrieval_start = perf_counter()
 
-    retrieved_chunks = retrieve(
+    retrieved_chunks = retrieve_reranked(
         query=retrieval_query,
         top_k=top_k,
+        candidate_k=max(20, top_k),
         min_score=0.30,
         document_id=document_id,
     )
@@ -115,7 +118,18 @@ def generate_answer(
             "source": source_label,
             "document_id": chunk["document_id"],
             "chunk_index": chunk["chunk_index"],
-            "similarity_score": chunk["similarity_score"],
+            "similarity_score": chunk.get(
+                "similarity_score"
+            ),
+            "bm25_score": chunk.get(
+                "bm25_score"
+            ),
+            "rrf_score": chunk.get(
+                "rrf_score"
+            ),
+            "reranker_score": chunk.get(
+                "reranker_score"
+            ),
             "text": chunk["text"],
             "start_char": chunk["start_char"],
             "end_char": chunk["end_char"],

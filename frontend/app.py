@@ -392,10 +392,28 @@ def display_sources(sources):
                 f"Chunk {source['chunk_index']}**"
             )
 
-            st.caption(
-                f"Similarity score: "
-                f"{source['similarity_score']:.4f}"
-            )
+            score_fields = {
+                "similarity_score": "Semantic",
+                "bm25_score": "BM25",
+                "rrf_score": "RRF",
+                "reranker_score": "Reranker",
+            }
+
+            scores = []
+
+            for key, label in score_fields.items():
+
+                value = source.get(key)
+
+                if value is not None:
+
+                    scores.append(
+                        f"{label}: {value:.4f}"
+                    )
+
+            if scores:
+
+                st.caption(" | ".join(scores))
 
             st.text(
                 source.get(
