@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-
+from backend.app.api.conversations import router as conversations_router
 from backend.app.api.routes import router
 from backend.app.api.documents import router as documents_router
 from backend.app.api.retrieval import router as retrieval_router
@@ -23,3 +23,4 @@ app.include_router(retrieval_router)
 app.include_router(generation_router)
 app.include_router(evaluation_router)
 app.include_router(suggestions_router)
+app.include_router(conversations_router)

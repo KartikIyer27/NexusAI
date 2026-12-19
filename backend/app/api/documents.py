@@ -1,5 +1,8 @@
 
 from pathlib import Path
+import psycopg
+
+from backend.app.conversations.storage import clear_history
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
@@ -252,6 +255,18 @@ def delete_document_endpoint(document_id: str):
             status_code=404,
             detail="Document not found.",
         )
+
+        try:
+
+            clear_history(document_id)
+
+        except psycopg.Error as exc:
+
+            raise HTTPException(
+                status_code=503,
+                detail="Unable to delete conversation history.",
+            ) from exc
+
 
     # Delete associated files
     delete_document_files(document_id)
