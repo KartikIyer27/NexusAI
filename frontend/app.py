@@ -8,6 +8,8 @@ from api_client import (
     get_suggestions,
     generate_suggestions,
     ask_question,
+    get_conversation,
+    clear_conversation,
 )
 
 
@@ -28,7 +30,7 @@ st.set_page_config(
 # --------------------------------------------------
 
 defaults = {
-    "chat_histories": {},
+    
     "suggestion_records": {},
     "selected_document": None,
     "queued_question": None,
@@ -197,11 +199,19 @@ with st.sidebar:
         use_container_width=True,
     ):
 
-        st.session_state.chat_histories[
-            selected_document
-        ] = []
+        try:
 
-        st.rerun()
+            clear_conversation(
+                selected_document
+            )
+
+            st.toast("Conversation cleared.")
+
+            st.rerun()
+
+        except APIError as exc:
+
+            st.error(str(exc))
 
     with st.expander("Delete document"):
 
@@ -221,10 +231,7 @@ with st.sidebar:
 
                 delete_document(selected_document)
 
-                st.session_state.chat_histories.pop(
-                    selected_document,
-                    None,
-                )
+                
 
                 st.session_state.suggestion_records.pop(
                     selected_document,
@@ -370,10 +377,16 @@ st.divider()
 # Conversation history
 # --------------------------------------------------
 
-history = st.session_state.chat_histories.setdefault(
-    selected_document,
-    [],
-)
+try:
+
+    history = get_conversation(
+        selected_document
+    )
+
+except APIError as exc:
+
+    st.error(str(exc))
+    st.stop()
 
 
 def display_sources(sources):
@@ -486,17 +499,10 @@ if question and question.strip():
             ):
 
                 result = ask_question(
-                    document_id=selected_document,
-                    query=question,
-                    top_k=5,
-                    history=[
-                        {
-                            "role": message["role"],
-                            "content": message["content"][:4000],
-                        }
-                        for message in history[:-1][-6:]
-                    ],
-                )
+                document_id=selected_document,
+                query=question,
+                top_k=5,
+            )
 
             answer = result["answer"]
 

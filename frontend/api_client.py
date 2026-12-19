@@ -75,6 +75,23 @@ def upload_document(uploaded_file):
     )
 
 
+def get_conversation(document_id):
+
+    result = request(
+        "GET",
+        f"/documents/{document_id}/conversation",
+    )
+
+    return result["messages"]
+
+
+def clear_conversation(document_id):
+
+    return request(
+        "DELETE",
+        f"/documents/{document_id}/conversation",
+    )
+
 def delete_document(document_id):
 
     return request(
@@ -112,7 +129,6 @@ def ask_question(
     document_id,
     query,
     top_k=5,
-    history=None,
 ):
 
     return request(
@@ -123,6 +139,6 @@ def ask_question(
             "document_id": document_id,
             "query": query,
             "top_k": top_k,
-            "history": history or [],
+            "persist_history": True,
         },
     )
