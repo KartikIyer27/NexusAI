@@ -183,3 +183,52 @@ def delete_document_bundle(
         deleted = cursor.rowcount > 0
 
     return deleted
+
+def load_postgres_documents() -> list[DocumentMetadata]:
+
+    with get_connection() as connection:
+
+        rows = connection.execute("""
+            SELECT
+                document_id,
+                filename,
+                file_type,
+                size_bytes,
+                storage_path,
+                status,
+                uploaded_at
+            FROM documents
+            ORDER BY uploaded_at, document_id
+        """).fetchall()
+
+    return [
+        DocumentMetadata.model_validate(row)
+        for row in rows
+    ]
+
+
+def load_postgres_chunks(
+    document_id: str,
+) -> list[TextChunk]:
+
+    with get_connection() as connection:
+
+        rows = connection.execute(
+            """
+            SELECT
+                document_id,
+                chunk_index,
+                text,
+                start_char,
+                end_char
+            FROM document_chunks
+            WHERE document_id = %s
+            ORDER BY chunk_index
+            """,
+            (document_id,),
+        ).fetchall()
+
+    return [
+        TextChunk.model_validate(row)
+        for row in rows
+    ]
