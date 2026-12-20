@@ -30,3 +30,4 @@ class AgentState(TypedDict, total=False):
 
     validation_passed: bool
     retry_count: int
+    validation_error: str
