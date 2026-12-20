@@ -1,14 +1,13 @@
-
 from pathlib import Path
 import psycopg
-
-from backend.app.conversations.storage import clear_history
-
 from fastapi import APIRouter, File, HTTPException, UploadFile
-
 from backend.app.core.storage import (
     save_upload,
     save_extracted_text,
+)
+from backend.app.ingestion.postgres_storage import (
+    save_document_bundle,
+    delete_document_bundle,
 )
 from backend.app.ingestion.extractor import extract_text
 from backend.app.ingestion.models import DocumentMetadata
@@ -161,7 +160,47 @@ async def upload_document(
     )
 
     # Register document metadata
-    add_document(metadata)
+    postgres_saved = False
+
+    try:
+
+        save_document_bundle(
+            metadata=metadata,
+            chunks=chunks,
+            embeddings=embeddings,
+        )
+
+        postgres_saved = True
+
+        add_document(metadata)
+
+    except Exception as exc:
+
+        logging.getLogger(__name__).exception(
+            "Document persistence failed for %s",
+            document_id,
+        )
+
+        try:
+
+            if postgres_saved:
+                delete_document_bundle(document_id)
+
+            delete_document_files(document_id)
+            delete_chunks(document_id)
+            delete_embeddings(document_id)
+
+        except Exception:
+
+            logging.getLogger(__name__).exception(
+                "Document cleanup failed for %s",
+                document_id,
+            )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to persist document.",
+        ) from exc
 
     suggestions_status = "pending"
 
@@ -242,7 +281,7 @@ def get_document_chunks(document_id: str):
 
 @router.delete("/{document_id}")
 def delete_document_endpoint(document_id: str):
-    # First check whether the document exists
+
     documents = load_documents()
 
     document_exists = any(
@@ -251,29 +290,33 @@ def delete_document_endpoint(document_id: str):
     )
 
     if not document_exists:
+
         raise HTTPException(
             status_code=404,
             detail="Document not found.",
         )
 
-        try:
+    # Delete PostgreSQL document and conversation.
 
-            clear_history(document_id)
+    try:
 
-        except psycopg.Error as exc:
+        delete_document_bundle(document_id)
 
-            raise HTTPException(
-                status_code=503,
-                detail="Unable to delete conversation history.",
-            ) from exc
+    except psycopg.Error as exc:
 
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to delete document from PostgreSQL.",
+        ) from exc
 
-    # Delete associated files
+    # Delete filesystem and JSON data.
+
     delete_document_files(document_id)
     delete_chunks(document_id)
     delete_embeddings(document_id)
 
-    # Remove metadata from registry
+    # Remove registry and suggestions.
+
     delete_document(document_id)
     delete_suggestions(document_id)
 

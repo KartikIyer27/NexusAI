@@ -157,3 +157,29 @@ def save_document_bundle(
                 """,
                 records,
             )
+
+def delete_document_bundle(
+    document_id: str,
+) -> bool:
+
+    with get_connection() as connection:
+
+        connection.execute(
+            """
+            DELETE FROM conversations
+            WHERE document_id = %s
+            """,
+            (document_id,),
+        )
+
+        cursor = connection.execute(
+            """
+            DELETE FROM documents
+            WHERE document_id = %s
+            """,
+            (document_id,),
+        )
+
+        deleted = cursor.rowcount > 0
+
+    return deleted
