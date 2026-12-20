@@ -7,6 +7,7 @@ API_BASE_URL = "http://127.0.0.1:8000"
 class APIError(Exception):
 
     def __init__(self, message, status_code=None):
+
         super().__init__(message)
         self.status_code = status_code
 
@@ -23,21 +24,33 @@ def request(method, endpoint, timeout=30, **kwargs):
         )
 
     except requests.exceptions.ConnectionError as exc:
+
         raise APIError(
             "Cannot connect to the FastAPI backend."
         ) from exc
 
+    except requests.exceptions.Timeout as exc:
+
+        raise APIError(
+            "The request timed out. Check the backend "
+            "before submitting again."
+        ) from exc
+
     except requests.exceptions.RequestException as exc:
+
         raise APIError(str(exc)) from exc
 
     if not response.ok:
 
         try:
+
             detail = response.json().get(
                 "detail",
                 response.text,
             )
+
         except ValueError:
+
             detail = response.text
 
         raise APIError(
@@ -92,6 +105,7 @@ def clear_conversation(document_id):
         f"/documents/{document_id}/conversation",
     )
 
+
 def delete_document(document_id):
 
     return request(
@@ -140,5 +154,29 @@ def ask_question(
             "query": query,
             "top_k": top_k,
             "persist_history": True,
+        },
+    )
+
+
+def execute_agent(
+    query,
+    document_ids,
+    intent=None,
+    top_k=5,
+    history=None,
+    persist_history=True,
+):
+
+    return request(
+        "POST",
+        "/generation/agent",
+        timeout=180,
+        json={
+            "query": query,
+            "document_ids": document_ids,
+            "intent": intent,
+            "top_k": top_k,
+            "history": history or [],
+            "persist_history": persist_history,
         },
     )
