@@ -22,6 +22,7 @@ class AgentState(TypedDict, total=False):
     intent: AgentIntent
 
     answer: str
+    retrieval_query: str
     sources: list[dict]
 
     retrieved_chunks: list[dict]

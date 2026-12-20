@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from backend.app.generation.rag import generate_answer
+from backend.app.agents.workflow import generate_qa_answer
 
 from backend.app.conversations.storage import (
     load_history,
@@ -90,7 +90,7 @@ def generate_document_answer(
                 for message in request.history
             ]
 
-        result = generate_answer(
+        result = generate_qa_answer(
             query=request.query,
             top_k=request.top_k,
             document_id=request.document_id,
