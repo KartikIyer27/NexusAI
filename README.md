@@ -574,7 +574,7 @@ dataset, retrieval configuration, and top-K selection.
 
 ## Project Status
 
-Functional local MVP completed.
+
 
 Implemented features include document ingestion,
 hybrid retrieval, cross-encoder reranking, LangGraph
