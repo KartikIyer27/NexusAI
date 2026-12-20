@@ -1,4 +1,3 @@
-
 # Python
 __pycache__/
 *.py[cod]
@@ -6,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
 
 # Virtual environments
 .venv/
@@ -16,28 +16,40 @@ env/
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
 
 # IDE
 .vscode/
 .idea/
 
-# Uploaded documents: keep local, never commit user files
+# Uploaded documents
 data/uploads/*
-data/document_registry.json
 !data/uploads/.gitkeep
-data/extracted/*
-data/chunks/*
-data/embedding/*
+
+# Legacy document storage
+data/document_registry.json
+data/extracted/
+data/chunks/
+data/embedding/
+data/embeddings/*
 !data/embeddings/.gitkeep
 
-data/chunks/*.json
-data/embeddings/*.json
+# Generated suggestions and evaluation data
+data/suggestions/
+data/evaluation/
+data/evaluations/
+evaluation/datasets/
 
+# Model files
 models/
 checkpoints/
 *.pt
 *.pth
 *.onnx
+
+# Database backups
+*.dump
+*.backup
 
 # Logs
 logs/
