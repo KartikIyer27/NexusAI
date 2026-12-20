@@ -3,6 +3,7 @@ from backend.app.agents.qa_agent import qa_agent
 from backend.app.agents.state import AgentState
 from backend.app.agents.summary_agent import summary_agent
 from backend.app.agents.comparison_agent import comparison_agent
+from backend.app.agents.extraction_agent import extraction_agent
 
 def unavailable_agent(state: AgentState) -> dict:
 
@@ -16,7 +17,7 @@ agent_graph = build_graph(
         "qa": qa_agent,
         "summarization": summary_agent,
         "comparison": comparison_agent,
-        "extraction": unavailable_agent,
+        "extraction": extraction_agent,
     }
 )
 
