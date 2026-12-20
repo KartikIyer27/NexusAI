@@ -3,9 +3,13 @@ import json
 from pydantic import BaseModel, Field, ValidationError
 
 from backend.app.generation.llm_provider import generate_text
-from backend.app.ingestion.chunk_storage import load_chunks
+from backend.app.ingestion.postgres_storage import (
+    load_postgres_chunks as load_chunks,
+)
 from backend.app.ingestion.models import TextChunk
-from backend.app.ingestion.registry import load_documents
+from backend.app.ingestion.postgres_storage import (
+    load_postgres_documents as load_documents,
+)
 
 import logging
 

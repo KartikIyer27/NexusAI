@@ -7,7 +7,9 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from backend.app.generation.llm_provider import generate_text
-from backend.app.ingestion.chunk_storage import load_chunks
+from backend.app.ingestion.postgres_storage import (
+    load_postgres_chunks as load_chunks,
+)
 from backend.app.evaluation.models import EvaluationQuestion
 
 

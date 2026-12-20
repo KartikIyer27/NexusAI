@@ -2,7 +2,9 @@ import psycopg
 
 from fastapi import APIRouter, HTTPException
 
-from backend.app.ingestion.registry import load_documents
+from backend.app.ingestion.postgres_storage import (
+    load_postgres_documents as load_documents,
+)
 from backend.app.conversations.storage import (
     load_history,
     clear_history,

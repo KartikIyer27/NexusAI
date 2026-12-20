@@ -1,4 +1,4 @@
-
+from unittest.mock import patch
 from uuid import uuid4
 
 from backend.app.evaluation.dataset_service import (
@@ -19,12 +19,17 @@ from backend.app.evaluation.dataset_storage import (
 
 from backend.app.ingestion.chunk_storage import (
     save_chunks,
+    load_chunks,
     delete_chunks,
 )
 
 from backend.app.ingestion.models import TextChunk
 
 
+@patch(
+    "backend.app.evaluation.review_service.load_chunks",
+    new=load_chunks,
+)
 def run_tests():
 
     document_id = f"test_document_{uuid4().hex[:8]}"

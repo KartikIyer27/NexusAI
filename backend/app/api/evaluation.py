@@ -25,7 +25,9 @@ from backend.app.evaluation.summary_service import (
     get_dataset_summary,
 )
 
-from backend.app.ingestion.registry import load_documents
+from backend.app.ingestion.postgres_storage import (
+    load_postgres_documents as load_documents,
+)
 
 
 router = APIRouter(

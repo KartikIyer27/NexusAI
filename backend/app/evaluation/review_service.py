@@ -10,7 +10,9 @@ from backend.app.evaluation.dataset_storage import (
     save_dataset,
 )
 
-from backend.app.ingestion.chunk_storage import load_chunks
+from backend.app.ingestion.postgres_storage import (
+    load_postgres_chunks as load_chunks,
+)
 
 
 def get_question(

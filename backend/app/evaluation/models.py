@@ -11,25 +11,39 @@ QuestionCategory = Literal[
     "unanswerable",
 ]
 
+QuestionSource = Literal[
+    "gemini",
+    "manual",
+]
+
+ReviewStatus = Literal[
+    "pending",
+    "verified",
+    "rejected",
+]
+
 
 class EvaluationQuestion(BaseModel):
     question_id: str
+
     query: str = Field(min_length=3)
 
     category: QuestionCategory
 
-    # Chunk indices considered relevant to this question.
-    relevant_chunk_ids: list[int] = Field(default_factory=list)
+    relevant_chunk_ids: list[int] = Field(
+        default_factory=list
+    )
 
-    # True only after a human has reviewed the labels.
     is_verified: bool = False
 
-    # Indicates whether the question came from Gemini or a user.
-    source: Literal["gemini", "manual"] = "manual"
+    source: QuestionSource = "manual"
+
+    review_status: ReviewStatus = "pending"
 
 
 class EvaluationDataset(BaseModel):
     dataset_id: str
+
     document_id: str
 
     document_name: str

@@ -1,33 +1,40 @@
+import logging
+
 from pathlib import Path
+
 import psycopg
-from fastapi import APIRouter, File, HTTPException, UploadFile
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    File,
+    HTTPException,
+    UploadFile,
+)
+
 from backend.app.core.storage import (
     save_upload,
     save_extracted_text,
+    delete_document_files,
 )
+
 from backend.app.ingestion.postgres_storage import (
     save_document_bundle,
     delete_document_bundle,
+    load_postgres_documents,
+    load_postgres_chunks,
 )
+
 from backend.app.ingestion.extractor import extract_text
 from backend.app.ingestion.models import DocumentMetadata
-from backend.app.ingestion.registry import add_document, load_documents
 from backend.app.ingestion.chunker import chunk_text
-from backend.app.ingestion.chunk_storage import save_chunks
-from backend.app.ingestion.chunk_storage import load_chunks
-
-from backend.app.core.storage import delete_document_files
-from backend.app.ingestion.chunk_storage import delete_chunks
-from backend.app.ingestion.registry import delete_document
 from backend.app.ingestion.embeddings import embed_texts
-from backend.app.ingestion.embedding_storage import (
-    save_embeddings,
-    delete_embeddings,
-)
 
-import logging
+# Legacy cleanup only
 
-from fastapi import BackgroundTasks
+from backend.app.ingestion.registry import delete_document
+from backend.app.ingestion.chunk_storage import delete_chunks
+from backend.app.ingestion.embedding_storage import delete_embeddings
 
 from backend.app.suggestions.question_service import (
     generate_and_store_suggestions,
@@ -39,130 +46,116 @@ from backend.app.suggestions.question_storage import (
 )
 
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/documents",
     tags=["Documents"],
 )
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
+MAX_FILE_SIZE = 10 * 1024 * 1024
+
+
+# --------------------------------------------------
+# Upload document
+# --------------------------------------------------
 
 @router.post("/upload")
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
 ):
-    """
-    Upload a document, extract its text, and register its metadata.
-    """
 
-    # Validate filename
     if not file.filename:
+
         raise HTTPException(
             status_code=400,
             detail="Filename is missing.",
         )
 
-    # Validate file extension
     extension = Path(file.filename).suffix.lower()
 
     if extension not in ALLOWED_EXTENSIONS:
+
         raise HTTPException(
             status_code=400,
             detail="Unsupported file type. Upload PDF, TXT, or MD.",
         )
 
-    # Read uploaded file
-    content = await file.read()
+    content = await file.read(MAX_FILE_SIZE + 1)
 
-    # Validate empty file
     if not content:
+
         raise HTTPException(
             status_code=400,
             detail="Uploaded file is empty.",
         )
 
-    # Validate file size
     if len(content) > MAX_FILE_SIZE:
+
         raise HTTPException(
             status_code=413,
             detail="File exceeds the 10 MB limit.",
         )
 
-    # Save original uploaded file
     document_id, file_path = save_upload(
         filename=file.filename,
         content=content,
     )
 
-    # Extract text from the uploaded document
+    # Extract document text.
+
     try:
+
         extracted_text = extract_text(file_path)
 
+        if not extracted_text.strip():
+            raise ValueError("No text could be extracted.")
+
     except Exception as exc:
+
+        delete_document_files(document_id)
+
         raise HTTPException(
             status_code=422,
-            detail=f"Could not extract text from document: {str(exc)}",
+            detail=f"Could not extract document text: {exc}",
         ) from exc
 
-    # Validate extracted content
-    if not extracted_text.strip():
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "No text could be extracted from this document. "
-                "It may be a scanned PDF requiring OCR."
-            ),
-        )
-
-    # Save extracted text separately
-    save_extracted_text(
-        document_id=document_id,
-        text=extracted_text,
-    )
-
-
-    # Split extracted text into chunks
-    chunks = chunk_text(
-        text=extracted_text,
-        document_id=document_id,
-        chunk_size=1000,
-        chunk_overlap=150,
-    )
-
-    # Save chunks locally
-    save_chunks(
-        document_id=document_id,
-        chunks=chunks,
-    )
-
-    # Generate an embedding for every chunk
-    chunk_texts = [chunk.text for chunk in chunks]
-
-    embeddings = embed_texts(chunk_texts)
-
-    # Save embeddings for this document
-    save_embeddings(
-        document_id=document_id,
-        embeddings=embeddings,
-    )
-
-
-    # Create document metadata
-    metadata = DocumentMetadata(
-        document_id=document_id,
-        filename=file.filename,
-        file_type=extension.lstrip("."),
-        size_bytes=len(content),
-        storage_path=str(file_path),
-        status="uploaded",
-    )
-
-    # Register document metadata
-    postgres_saved = False
+    # Create chunks, embeddings and metadata.
 
     try:
+
+        save_extracted_text(
+            document_id=document_id,
+            text=extracted_text,
+        )
+
+        chunks = chunk_text(
+            text=extracted_text,
+            document_id=document_id,
+            chunk_size=1000,
+            chunk_overlap=150,
+        )
+
+        chunk_texts = [
+            chunk.text
+            for chunk in chunks
+        ]
+
+        embeddings = embed_texts(chunk_texts)
+
+        metadata = DocumentMetadata(
+            document_id=document_id,
+            filename=file.filename,
+            file_type=extension.lstrip("."),
+            size_bytes=len(content),
+            storage_path=str(file_path),
+            status="uploaded",
+        )
+
+        # Store everything in PostgreSQL.
 
         save_document_bundle(
             metadata=metadata,
@@ -170,37 +163,24 @@ async def upload_document(
             embeddings=embeddings,
         )
 
-        postgres_saved = True
-
-        add_document(metadata)
-
     except Exception as exc:
 
-        logging.getLogger(__name__).exception(
-            "Document persistence failed for %s",
+        logger.exception(
+            "Document processing failed for %s",
             document_id,
         )
 
         try:
-
-            if postgres_saved:
-                delete_document_bundle(document_id)
-
             delete_document_files(document_id)
-            delete_chunks(document_id)
-            delete_embeddings(document_id)
-
         except Exception:
-
-            logging.getLogger(__name__).exception(
-                "Document cleanup failed for %s",
-                document_id,
-            )
+            logger.exception("Document cleanup failed.")
 
         raise HTTPException(
             status_code=503,
-            detail="Unable to persist document.",
+            detail="Unable to process and persist document.",
         ) from exc
+
+    # Schedule suggested-question generation.
 
     suggestions_status = "pending"
 
@@ -218,8 +198,8 @@ async def upload_document(
 
     except Exception:
 
-        logging.getLogger(__name__).exception(
-            "Could not schedule suggestion generation for %s",
+        logger.exception(
+            "Could not schedule suggestions for %s",
             document_id,
         )
 
@@ -240,31 +220,53 @@ async def upload_document(
     }
 
 
+# --------------------------------------------------
+# List documents
+# --------------------------------------------------
+
 @router.get("/")
 def list_documents():
-    """
-    Return metadata for all registered documents.
-    """
 
-    documents = load_documents()
+    try:
 
-    return {
-        "total": len(documents),
-        "documents": [
-            document.model_dump(mode="json")
-            for document in documents
-        ],
-    }
+        documents = load_postgres_documents()
+
+        return {
+            "total": len(documents),
+            "documents": [
+                document.model_dump(mode="json")
+                for document in documents
+            ],
+        }
+
+    except psycopg.Error as exc:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Document database unavailable.",
+        ) from exc
+
+
+# --------------------------------------------------
+# Retrieve document chunks
+# --------------------------------------------------
 
 @router.get("/{document_id}/chunks")
 def get_document_chunks(document_id: str):
-    """
-    Return chunks for a specific document.
-    """
 
-    chunks = load_chunks(document_id)
+    try:
+
+        chunks = load_postgres_chunks(document_id)
+
+    except psycopg.Error as exc:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Document database unavailable.",
+        ) from exc
 
     if not chunks:
+
         raise HTTPException(
             status_code=404,
             detail="No chunks found for this document.",
@@ -279,28 +281,19 @@ def get_document_chunks(document_id: str):
         ],
     }
 
+
+# --------------------------------------------------
+# Delete document
+# --------------------------------------------------
+
 @router.delete("/{document_id}")
 def delete_document_endpoint(document_id: str):
 
-    documents = load_documents()
-
-    document_exists = any(
-        document.document_id == document_id
-        for document in documents
-    )
-
-    if not document_exists:
-
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found.",
-        )
-
-    # Delete PostgreSQL document and conversation.
-
     try:
 
-        delete_document_bundle(document_id)
+        deleted = delete_document_bundle(
+            document_id
+        )
 
     except psycopg.Error as exc:
 
@@ -309,15 +302,25 @@ def delete_document_endpoint(document_id: str):
             detail="Unable to delete document from PostgreSQL.",
         ) from exc
 
-    # Delete filesystem and JSON data.
+    if not deleted:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found.",
+        )
+
+    # Delete original and extracted files.
 
     delete_document_files(document_id)
+
+    # Remove any remaining legacy JSON data.
+
     delete_chunks(document_id)
     delete_embeddings(document_id)
-
-    # Remove registry and suggestions.
-
     delete_document(document_id)
+
+    # Remove suggested questions.
+
     delete_suggestions(document_id)
 
     return {

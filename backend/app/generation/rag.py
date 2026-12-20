@@ -6,7 +6,9 @@ from backend.app.retrieval.reranked_search import (
 )
 from backend.app.generation.llm_provider import generate_text
 from backend.app.generation.query_rewriter import rewrite_query
-from backend.app.ingestion.registry import load_documents
+from backend.app.ingestion.postgres_storage import (
+    load_postgres_documents as load_documents,
+)
 
 
 logger = logging.getLogger("uvicorn.error")
